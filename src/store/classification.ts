@@ -516,6 +516,11 @@ export const CLASSIFICATION: Readonly<Record<string, Readonly<Record<string, Col
     ats_provider: c('PUBLIC'),
     ...all('SENSITIVE', ['pending_question_json', 'receipt_json']),
   },
+  company_cooldowns: {
+    company_key: c('PUBLIC'),
+    ...all('PERSONAL', ['last_applied_at', 'last_emailed_at', 'application_count_30d', 'outreach_count_30d']),
+    updated_at: c('INTERNAL'),
+  },
 };
 
 const rank = (cls: DataClass): number => DATA_CLASSES.indexOf(cls);

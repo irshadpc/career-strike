@@ -4,7 +4,9 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { Command, InvalidArgumentError } from 'commander';
+import { getDailyTouchCounts } from '../career/cooldowns.js';
 import { Discovery, DuplicateBoardError } from '../career/discovery.js';
+import { getActiveMission } from '../career/mission.js';
 import { appPaths, ensureHome } from '../core/paths.js';
 import { VERSION } from '../core/version.js';
 import { type CountryCode, isCountryCode } from '../markets/countries.js';
@@ -163,6 +165,55 @@ program
         console.log(
           `  - [${p.status.toUpperCase()}] ${p.employer}: ${p.title} (${p.atsAuditPassed ? 'ATS Verified' : 'Draft'})`,
         );
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('digest')
+  .description('Print a daily job-hunt cockpit summary (active mission, top openings, daily caps, prep packets)')
+  .action(() => {
+    const paths = appPaths();
+    if (!fs.existsSync(paths.db)) {
+      console.log('Career Strike is not initialized yet. Run `career-strike init` first.');
+      return;
+    }
+    const db = openDb(paths.db);
+    try {
+      const mission = getActiveMission(db);
+      const caps = getDailyTouchCounts(db);
+      const openJobs = (
+        db.prepare("SELECT COUNT(*) AS cnt FROM jobs WHERE status = 'OPEN' AND duplicate_of IS NULL").get() as {
+          cnt: number;
+        }
+      ).cnt;
+      const readyPackets = (
+        db.prepare("SELECT COUNT(*) AS cnt FROM prep_packets WHERE status = 'ready'").get() as { cnt: number }
+      ).cnt;
+      const pendingOutreach = (
+        db
+          .prepare("SELECT COUNT(*) AS cnt FROM outreach_drafts WHERE state IN ('DRAFT', 'PENDING_APPROVAL')")
+          .get() as {
+          cnt: number;
+        }
+      ).cnt;
+
+      console.log('=== Career Strike Daily Digest ===');
+      console.log(`Mission: ${mission ? `${mission.title} (${mission.targetRoles.join(', ')})` : 'Not set yet'}`);
+      console.log(`Verified open jobs: ${openJobs}`);
+      console.log(`Prep packets ready for review: ${readyPackets}`);
+      console.log(`Outreach drafts pending: ${pendingOutreach}`);
+      console.log(
+        `Daily budget (${caps.dateUtc}): ${caps.applicationsToday} ATS (${caps.atsCapRemaining} left) | ${caps.outreachToday} outreach (${caps.outreachCapRemaining} left)`,
+      );
+      if (readyPackets > 0 || pendingOutreach > 0) {
+        console.log('Next step: run `career-strike dashboard` to review and approve your ready packets/outreach.');
+      } else if (openJobs > 0) {
+        console.log('Next step: run `career-strike prep --limit 3` to prepare tailored packets for top roles.');
+      } else {
+        console.log('Next step: open `career-strike dashboard` and add employer career boards under Opportunities.');
       }
     } finally {
       db.close();

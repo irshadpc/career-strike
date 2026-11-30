@@ -1237,4 +1237,20 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP INDEX IF EXISTS jobs_market_json;
     `,
   },
+  {
+    version: 33,
+    name: 'company_cooldowns',
+    sql: `
+      CREATE TABLE IF NOT EXISTS company_cooldowns (
+        company_key           TEXT PRIMARY KEY,
+        last_applied_at       TEXT,
+        last_emailed_at       TEXT,
+        application_count_30d INTEGER NOT NULL DEFAULT 0,
+        outreach_count_30d    INTEGER NOT NULL DEFAULT 0,
+        updated_at            TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_cooldowns_applied ON company_cooldowns (last_applied_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_company_cooldowns_emailed ON company_cooldowns (last_emailed_at DESC);
+    `,
+  },
 ];

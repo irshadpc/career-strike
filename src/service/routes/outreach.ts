@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { lintOutreachDraft } from '../../outreach/linter.js';
 import {
   ContactInput,
   OutreachError,
@@ -7,6 +8,36 @@ import {
   type OutreachPurpose,
   type OutreachService,
 } from '../../outreach/service.js';
+import { buildColdOutreachDraft } from '../../outreach/templates.js';
+
+const LintOutreachInput = z
+  .object({
+    subject: z.string().default(''),
+    body: z.string().default(''),
+    maxBodyWords: z.number().int().min(20).max(500).optional(),
+    maxSubjectWords: z.number().int().min(1).max(20).optional(),
+  })
+  .strict();
+
+const ColdTemplateInput = z
+  .object({
+    archetype: z.enum([
+      'founder_direct',
+      'hiring_manager',
+      'recruiter_fast_track',
+      'technical_peer',
+      'value_teardown',
+      'short_followup',
+    ]),
+    employer: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).max(200),
+    candidateName: z.string().trim().min(1).max(120),
+    contactName: z.string().trim().max(120).optional(),
+    proofMetric: z.string().trim().min(1).max(400),
+    proofUrl: z.string().trim().max(500).optional(),
+    observation: z.string().trim().max(300).optional(),
+  })
+  .strict();
 
 const EditInput = OutreachInput.partial().omit({ contactId: true }).strict();
 const MarkSent = z.object({ confirmed: z.literal(true) }).strict();
@@ -153,5 +184,25 @@ export function registerOutreachRoutes(app: FastifyInstance, deps: { outreach: O
     } catch (err) {
       return fail(reply, err);
     }
+  });
+
+  app.post('/api/outreach/lint', async (req, reply) => {
+    if (req.principal?.kind === 'mcp-client') return reply.code(403).send({ error: 'FORBIDDEN' });
+    const parsed = LintOutreachInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT', issues: parsed.error.issues });
+    return {
+      lint: lintOutreachDraft(parsed.data.subject, parsed.data.body, {
+        maxBodyWords: parsed.data.maxBodyWords,
+        maxSubjectWords: parsed.data.maxSubjectWords,
+      }),
+    };
+  });
+
+  app.post('/api/outreach/cold-template', async (req, reply) => {
+    if (req.principal?.kind === 'mcp-client') return reply.code(403).send({ error: 'FORBIDDEN' });
+    const parsed = ColdTemplateInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT', issues: parsed.error.issues });
+    const template = buildColdOutreachDraft(parsed.data);
+    return { template, lint: lintOutreachDraft(template.subject, template.body) };
   });
 }

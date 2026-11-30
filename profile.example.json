@@ -1,0 +1,50 @@
+{
+  "identity": {
+    "fullName": "Your Name",
+    "headline": "Your Professional Headline",
+    "summary": "A brief professional summary.",
+    "contact": {
+      "email": "{{EMAIL}}",
+      "phone": "{{PHONE}}",
+      "linkedin": "https://linkedin.com/in/yourprofile"
+    }
+  },
+  "authorizations": {
+    "regions": ["EU", "US", "APAC"],
+    "visa": {
+      "EU": "eligible",
+      "US": "needs_sponsorship",
+      "APAC": "eligible"
+    }
+  },
+  "salary": {
+    "currency": "USD",
+    "min": 120000,
+    "max": 150000,
+    "noticePeriodWeeks": 2
+  },
+  "experience": [
+    {
+      "track": "systems_backend",
+      "role": "Backend Engineer",
+      "company": "Acme Corp",
+      "durationMonths": 36,
+      "bullets": [
+        "Led redesign of payment processing pipeline, reducing latency by 40%.",
+        "Implemented audit logging for GDPR compliance, achieving zero violations."
+      ],
+      "metrics": {
+        "transactionsPerSecond": 1500,
+        "availability": "99.98%"
+      },
+      "proofUrls": ["https://github.com/acme/payments"],
+      "verified": true
+    }
+  ],
+  "standardAnswers": {
+    "workAuthorization": "I am authorized to work in the United States without sponsorship.",
+    "noticePeriod": "I can start within two weeks of an offer.",
+    "relocation": "Open to relocation within the US and EU.",
+    "salaryExpectation": "My target compensation is $130k‑$150k base salary."
+  }
+}

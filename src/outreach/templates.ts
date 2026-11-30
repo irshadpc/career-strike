@@ -74,7 +74,7 @@ ${candidateName}`,
       subject: `Offer Discussion & Clarification: ${title} — ${candidateName}`,
       body: `${greeting}
 
-Thank you again for extending the offer to join ${employer} as ${title}. I am thrilled about the opportunity to partner with the team.
+Thank you again for extending the offer to join ${employer} as ${title}. I look forward to partnering with the team.
 
 Having reviewed the package and verified current market standards for this scope, I would like to discuss whether there is flexibility on the base salary component to better reflect the seniority and responsibilities of the role.
 
@@ -137,4 +137,132 @@ Thank you once again for your support throughout this interview process.
 Best regards,
 ${candidateName}`,
   };
+}
+
+export type ColdOutreachArchetype =
+  | 'founder_direct'
+  | 'hiring_manager'
+  | 'recruiter_fast_track'
+  | 'technical_peer'
+  | 'value_teardown'
+  | 'short_followup';
+
+export interface ColdOutreachParams {
+  archetype: ColdOutreachArchetype;
+  employer: string;
+  title: string;
+  candidateName: string;
+  contactName?: string;
+  proofMetric: string;
+  proofUrl?: string;
+  observation?: string;
+}
+
+/**
+ * Builds a concise (<=110 words), plain-text cold outreach email with a natural
+ * <=6-word subject line, one verified proof-of-work metric, and a low-friction CTA.
+ */
+export function buildColdOutreachDraft(params: ColdOutreachParams): OutreachTemplate {
+  const {
+    archetype,
+    employer,
+    title,
+    candidateName,
+    contactName = '',
+    proofMetric,
+    proofUrl = '',
+    observation = '',
+  } = params;
+
+  const firstName = contactName.trim().split(/\s+/)[0] || '';
+  const greeting = firstName ? `Hi ${firstName},` : `Hi ${employer} team,`;
+  const proofLine = proofUrl.trim() ? `${proofMetric.trim()} (${proofUrl.trim()})` : proofMetric.trim();
+  const obsLine = observation.trim() ? `${observation.trim()} ` : '';
+
+  switch (archetype) {
+    case 'founder_direct':
+      return {
+        subject: `${title} at ${employer}`.slice(0, 60),
+        body: `${greeting}
+
+${obsLine}I saw ${employer} is hiring a ${title}.
+
+Recently I ${proofLine}. I build reliable production systems end-to-end without heavy hand-holding.
+
+Open to a 10-minute chat this week to see if I can help ship your next milestone?
+
+${candidateName}`,
+      };
+
+    case 'hiring_manager':
+      return {
+        subject: `re: ${title} role`,
+        body: `${greeting}
+
+I applied for the ${title} opening on your team at ${employer}.
+
+To save you time scanning resumes: I recently ${proofLine}. ${obsLine}
+
+Worth a quick 15-minute intro if that maps to what you need right now?
+
+Best,
+${candidateName}`,
+      };
+
+    case 'recruiter_fast_track':
+      return {
+        subject: `${title} application note`,
+        body: `${greeting}
+
+I just submitted my application for ${title} at ${employer}.
+
+Quick highlight: I ${proofLine}, and my work authorization and notice period align with the role requirements.
+
+Happy to share any extra context if helpful for your screen.
+
+Thanks,
+${candidateName}`,
+      };
+
+    case 'technical_peer':
+      return {
+        subject: `quick question on ${employer} stack`,
+        body: `${greeting}
+
+${obsLine}I noticed the ${title} opening at ${employer}.
+
+I have been solving similar problems lately, including ${proofLine}.
+
+If you have 10 minutes, I would value your candid take on how the team approaches this today.
+
+${candidateName}`,
+      };
+
+    case 'value_teardown':
+      return {
+        subject: `idea for ${employer}`,
+        body: `${greeting}
+
+I spent 20 minutes testing ${employer} and wrote down two concrete improvements for your ${title} roadmap.
+
+For context, I previously ${proofLine}.
+
+Can I send over the 3-bullet teardown? No call needed.
+
+${candidateName}`,
+      };
+
+    case 'short_followup':
+      return {
+        subject: `following up: ${title}`,
+        body: `${greeting}
+
+Bumping this once in case it got buried. Still interested in the ${title} team at ${employer}.
+
+Happy to send a quick work sample (${proofLine}) if useful.
+
+Best,
+${candidateName}`,
+      };
+  }
 }
