@@ -25,6 +25,35 @@ export function KanbanCard({ application: a }: { application: ApplicationSummary
         </Badge>
         <span className="text-[11px] text-muted-foreground">{ago(a.updatedAt)}</span>
       </div>
+      {(a.recruiterScore != null || a.compBenchmark) && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
+          {a.recruiterScore != null && (
+            <Badge
+              variant={a.recruiterNeedsAttention ? 'destructive' : 'secondary'}
+              className="text-[10px] px-1.5 py-0 font-mono"
+            >
+              {a.recruiterNeedsAttention
+                ? `NEEDS_ATTENTION (${a.recruiterScore})`
+                : `Score ${a.recruiterScore} · ${a.recruiterBand ?? ''}`}
+            </Badge>
+          )}
+          {a.compBenchmark && (
+            <span
+              className={cn(
+                'font-mono px-1.5 py-0.5 rounded border text-[10px]',
+                a.compBenchmark.midpointAnnualDelta >= 0
+                  ? 'text-emerald-700 border-emerald-500/30 bg-emerald-500/10'
+                  : 'text-amber-700 border-amber-500/30 bg-amber-500/10',
+              )}
+            >
+              {a.compBenchmark.midpointAnnualDelta >= 0 ? '+' : '-'}$
+              {Math.abs(Math.round(a.compBenchmark.midpointAnnualDelta / 1000))}k/yr (
+              {a.compBenchmark.midpointMonthlyDelta >= 0 ? '+' : '-'}$
+              {Math.abs(a.compBenchmark.midpointMonthlyDelta).toLocaleString()}/mo)
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex justify-end pt-1">
         {a.state === 'READY_FOR_REVIEW' ? (
           <Link

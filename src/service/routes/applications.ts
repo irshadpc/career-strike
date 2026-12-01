@@ -4,6 +4,7 @@ import { buildApplicationRehearsal } from '../../applications/rehearsal.js';
 import { ApplicationError, type ApplicationService } from '../../applications/service.js';
 import { TransitionError } from '../../applications/states.js';
 import type { SubmissionEngine } from '../../applications/submission.js';
+import { scoreApplicationResume } from '../../career/recruiter-scorer.js';
 import { PersonalizationError, type PersonalizationService } from '../../personalization/service.js';
 import type { Db } from '../../store/db.js';
 import {
@@ -251,7 +252,16 @@ export function registerApplicationRoutes(
       }
     });
 
-  action('ready', async (id, req) => applications.markReady(id, actorOf(req)));
+  action('ready', async (id, req) => {
+    const existingScore = db.prepare('SELECT recruiter_score FROM applications WHERE id = ?').pluck().get(id) as
+      | number
+      | null
+      | undefined;
+    if (existingScore == null) {
+      await scoreApplicationResume(db, id);
+    }
+    return applications.markReady(id, actorOf(req));
+  });
   action('save-for-later', async (id, req) => applications.saveForLater(id, actorOf(req)));
   action('redraft', async (id, req) => applications.redraft(id, actorOf(req)));
   action('reject', async (id, req) => {

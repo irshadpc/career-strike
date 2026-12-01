@@ -743,6 +743,44 @@ export interface ApplicationView {
   missingRequired: string[];
   disclosures: string[];
   allowedTransitions: ApplicationState[];
+  recruiterScore?: number | null;
+  recruiterBand?: string | null;
+  criteriaBreakdown?: Record<
+    string,
+    {
+      score: number;
+      weight: number;
+      weightedContribution: number;
+      capApplied: number | null;
+      deductions: string[];
+      signals: string[];
+    }
+  > | null;
+  flaggedLines?: RecruiterFlaggedLine[];
+  recruiterNeedsAttention?: boolean;
+  salaryMinUsd?: number | null;
+  salaryMaxUsd?: number | null;
+  compBenchmark?: CompBenchmarkDelta | null;
+}
+
+export interface RecruiterFlaggedLine {
+  original_quote: string;
+  criterion: 'impact' | 'relevance' | 'title';
+  why_it_hurts: string;
+  truth_locked_fix: string;
+}
+
+export interface CompBenchmarkDelta {
+  currentCompUsd: number;
+  salaryMinUsd: number | null;
+  salaryMaxUsd: number | null;
+  annualDeltaMin: number | null;
+  annualDeltaMax: number | null;
+  monthlyDeltaMin: number | null;
+  monthlyDeltaMax: number | null;
+  midpointAnnualDelta: number;
+  midpointMonthlyDelta: number;
+  percentDelta: number;
 }
 
 export interface ApplicationSummary {
@@ -753,6 +791,13 @@ export interface ApplicationSummary {
   employer: string;
   version: number;
   updatedAt: string;
+  recruiterScore?: number | null;
+  recruiterBand?: string | null;
+  recruiterNeedsAttention?: boolean;
+  flaggedLines?: RecruiterFlaggedLine[];
+  salaryMinUsd?: number | null;
+  salaryMaxUsd?: number | null;
+  compBenchmark?: CompBenchmarkDelta | null;
 }
 
 export interface Interview {

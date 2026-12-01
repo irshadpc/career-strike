@@ -1,6 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { type CompDelta, computeCompDelta } from '../career/compensation.js';
 import { candidateContext } from '../career/context.js';
 import { getJob } from '../career/jobs.js';
+import {
+  type FlaggedLine,
+  loadProfileContext,
+  type RecruiterBand,
+  type RecruiterCriteriaBreakdown,
+} from '../career/recruiter-scorer.js';
 import type { Logger } from '../core/log.js';
 import { nullLogger } from '../core/log.js';
 import type { Db } from '../store/db.js';
@@ -80,6 +87,14 @@ export interface ApplicationView {
   missingRequired: string[];
   disclosures: string[];
   allowedTransitions: readonly ApplicationState[];
+  recruiterScore: number | null;
+  recruiterBand: RecruiterBand | null;
+  criteriaBreakdown: RecruiterCriteriaBreakdown | null;
+  flaggedLines: FlaggedLine[];
+  recruiterNeedsAttention: boolean;
+  salaryMinUsd: number | null;
+  salaryMaxUsd: number | null;
+  compBenchmark: CompDelta | null;
 }
 
 export interface ApplicationSummary {
@@ -90,6 +105,13 @@ export interface ApplicationSummary {
   employer: string;
   version: number;
   updatedAt: string;
+  recruiterScore: number | null;
+  recruiterBand: RecruiterBand | null;
+  recruiterNeedsAttention: boolean;
+  flaggedLines: FlaggedLine[];
+  salaryMinUsd: number | null;
+  salaryMaxUsd: number | null;
+  compBenchmark: CompDelta | null;
 }
 
 export interface FollowUp {
@@ -120,6 +142,11 @@ interface AppRow {
   current_version: number;
   created_at: string;
   updated_at: string;
+  recruiter_score: number | null;
+  recruiter_band: RecruiterBand | null;
+  criteria_breakdown_json: string | null;
+  flagged_lines_json: string | null;
+  recruiter_needs_attention: number;
 }
 
 interface ApprovalRow {
@@ -155,10 +182,13 @@ export class ApplicationService {
   // ---- reading ----
 
   list(): ApplicationSummary[] {
+    const profileCtx = loadProfileContext(this.db);
     return (
       this.db
         .prepare(
-          `SELECT a.id, a.job_id, a.state, a.current_version, a.updated_at, j.title, j.employer
+          `SELECT a.id, a.job_id, a.state, a.current_version, a.updated_at,
+                  a.recruiter_score, a.recruiter_band, a.flagged_lines_json, a.recruiter_needs_attention,
+                  j.title, j.employer, j.salary_min_usd, j.salary_max_usd
            FROM applications a JOIN jobs j ON j.id = a.job_id ORDER BY a.updated_at DESC`,
         )
         .all() as {
@@ -167,8 +197,14 @@ export class ApplicationService {
         state: ApplicationState;
         current_version: number;
         updated_at: string;
+        recruiter_score: number | null;
+        recruiter_band: RecruiterBand | null;
+        flagged_lines_json: string | null;
+        recruiter_needs_attention: number;
         title: string;
         employer: string;
+        salary_min_usd: number | null;
+        salary_max_usd: number | null;
       }[]
     ).map((r) => ({
       id: r.id,
@@ -178,6 +214,13 @@ export class ApplicationService {
       employer: r.employer,
       version: r.current_version,
       updatedAt: r.updated_at,
+      recruiterScore: r.recruiter_score ?? null,
+      recruiterBand: r.recruiter_band ?? null,
+      recruiterNeedsAttention: r.recruiter_needs_attention === 1,
+      flaggedLines: r.flagged_lines_json ? (JSON.parse(r.flagged_lines_json) as FlaggedLine[]) : [],
+      salaryMinUsd: r.salary_min_usd ?? null,
+      salaryMaxUsd: r.salary_max_usd ?? null,
+      compBenchmark: computeCompDelta(r.salary_min_usd ?? null, r.salary_max_usd ?? null, profileCtx.currentCompUsd),
     }));
   }
 
@@ -191,11 +234,16 @@ export class ApplicationService {
     const app = this.row(id);
     if (!app) return null;
     const { payload, hash } = this.version(id, app.current_version);
-    const job = this.db.prepare('SELECT title, employer, status FROM jobs WHERE id = ?').get(app.job_id) as {
+    const job = this.db
+      .prepare('SELECT title, employer, status, salary_min_usd, salary_max_usd FROM jobs WHERE id = ?')
+      .get(app.job_id) as {
       title: string;
       employer: string;
       status: string;
+      salary_min_usd: number | null;
+      salary_max_usd: number | null;
     };
+    const profileCtx = loadProfileContext(this.db);
     const profile = candidateContext(this.db).profile!;
     const texts = [
       payload.coverLetter ?? '',
@@ -214,7 +262,7 @@ export class ApplicationService {
       payloadHash: hash,
       createdAt: app.created_at,
       updatedAt: app.updated_at,
-      job,
+      job: { title: job.title, employer: job.employer, status: job.status },
       versions: (
         this.db
           .prepare(
@@ -270,6 +318,20 @@ export class ApplicationService {
       missingRequired: missingRequired(payload),
       disclosures: disclosures(payload),
       allowedTransitions: allowedTransitions(app.state),
+      recruiterScore: app.recruiter_score ?? null,
+      recruiterBand: app.recruiter_band ?? null,
+      criteriaBreakdown: app.criteria_breakdown_json
+        ? (JSON.parse(app.criteria_breakdown_json) as RecruiterCriteriaBreakdown)
+        : null,
+      flaggedLines: app.flagged_lines_json ? (JSON.parse(app.flagged_lines_json) as FlaggedLine[]) : [],
+      recruiterNeedsAttention: app.recruiter_needs_attention === 1,
+      salaryMinUsd: job.salary_min_usd ?? null,
+      salaryMaxUsd: job.salary_max_usd ?? null,
+      compBenchmark: computeCompDelta(
+        job.salary_min_usd ?? null,
+        job.salary_max_usd ?? null,
+        profileCtx.currentCompUsd,
+      ),
     };
   }
 

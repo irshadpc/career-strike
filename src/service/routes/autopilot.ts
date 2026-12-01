@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { type CompDelta, computeCompDelta } from '../../career/compensation.js';
+import {
+  type FlaggedLine,
+  loadProfileContext,
+  type RecruiterBand,
+  scoreApplicationResume,
+} from '../../career/recruiter-scorer.js';
 import type { Db } from '../../store/db.js';
 
 export type AtsProvider = 'greenhouse' | 'lever' | 'ashby' | 'workday' | 'other';
@@ -41,6 +48,13 @@ export interface AutopilotQueueItem {
   jobTitle?: string;
   location?: string;
   applyUrl?: string;
+  recruiterScore?: number | null;
+  recruiterBand?: RecruiterBand | null;
+  recruiterNeedsAttention?: boolean;
+  flaggedLines?: FlaggedLine[];
+  salaryMinUsd?: number | null;
+  salaryMaxUsd?: number | null;
+  compBenchmark?: CompDelta | null;
 }
 
 export interface AnswerVaultItem {
@@ -163,6 +177,12 @@ export function rowToQueueItem(row: Record<string, unknown>): AutopilotQueueItem
     jobTitle: row.job_title ? String(row.job_title) : undefined,
     location: row.location ? String(row.location) : undefined,
     applyUrl: row.apply_url ? String(row.apply_url) : undefined,
+    recruiterScore: typeof row.recruiter_score === 'number' ? row.recruiter_score : null,
+    recruiterBand: (row.recruiter_band as RecruiterBand | null) ?? null,
+    recruiterNeedsAttention: row.recruiter_needs_attention === 1,
+    flaggedLines: safeJsonParse<FlaggedLine[]>(row.flagged_lines_json as string | null, []),
+    salaryMinUsd: typeof row.salary_min_usd === 'number' ? row.salary_min_usd : null,
+    salaryMaxUsd: typeof row.salary_max_usd === 'number' ? row.salary_max_usd : null,
   };
 }
 
@@ -487,6 +507,14 @@ export function registerAutopilotRoutes(app: FastifyInstance, { db }: { db: Db }
       return { ok: true, item };
     }
 
+    // Recruiter-grade scorer gate before advancing to ready_to_submit (FORM_FILLED)
+    const linkedApp = db.prepare('SELECT id, recruiter_score FROM applications WHERE job_id = ?').get(item.jobId) as
+      | { id: string; recruiter_score: number | null }
+      | undefined;
+    if (linkedApp && linkedApp.recruiter_score == null) {
+      await scoreApplicationResume(db, linkedApp.id);
+    }
+
     const nextStatus: AutopilotStatus = 'ready_to_submit';
     db.prepare('UPDATE autopilot_queue SET status = ? WHERE id = ?').run(nextStatus, req.params.id);
 
@@ -583,16 +611,28 @@ export function registerAutopilotRoutes(app: FastifyInstance, { db }: { db: Db }
 
   // 5. GET /api/autopilot/queue
   app.get('/api/autopilot/queue', async () => {
+    const profileCtx = loadProfileContext(db);
     const rows = db
       .prepare(
-        `SELECT q.*, j.title AS job_title, j.apply_url, j.posting_url, j.location_text, j.normalized_location
+        `SELECT q.*, j.title AS job_title, j.apply_url, j.posting_url, j.location_text, j.normalized_location,
+                j.salary_min_usd, j.salary_max_usd,
+                a.recruiter_score, a.recruiter_band, a.flagged_lines_json, a.recruiter_needs_attention
          FROM autopilot_queue q
          JOIN jobs j ON j.id = q.job_id
+         LEFT JOIN applications a ON a.job_id = q.job_id
          ORDER BY q.created_at DESC`,
       )
       .all() as Array<Record<string, unknown>>;
 
-    const queueItems = rows.map(rowToQueueItem);
+    const queueItems = rows.map((r) => {
+      const item = rowToQueueItem(r);
+      item.compBenchmark = computeCompDelta(
+        item.salaryMinUsd ?? null,
+        item.salaryMaxUsd ?? null,
+        profileCtx.currentCompUsd,
+      );
+      return item;
+    });
     const activeItems = queueItems.filter((i) => i.status !== 'sent');
     const sentReceipts = queueItems.filter((i) => i.status === 'sent' && i.receipt !== null).slice(0, 10);
 

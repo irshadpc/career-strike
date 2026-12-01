@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { type ApplicationSummary, api, type ExportResult, type ExportVerification } from '../../../api';
+import {
+  type ApplicationSummary,
+  api,
+  type ExportResult,
+  type ExportVerification,
+  type RecruiterFlaggedLine,
+} from '../../../api';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { Textarea } from '../../../components/ui/textarea';
@@ -20,7 +26,7 @@ export function StudioInspector({
   applications: ApplicationSummary[];
   onEnsureStudioVariant?: () => Promise<string>;
 }) {
-  const [activeTab, setActiveTab] = useState<'verify' | 'align' | 'impact'>('verify');
+  const [activeTab, setActiveTab] = useState<'verify' | 'align' | 'impact' | 'recruiter'>('verify');
 
   // Verification state
   const [verification, setVerification] = useState<ExportVerification | null>(null);
@@ -34,6 +40,55 @@ export function StudioInspector({
   const [alignError, setAlignError] = useState<string | null>(null);
   const [aligning, setAligning] = useState(false);
   const [impactAudit, setImpactAudit] = useState<RoleBulletAudit | null>(null);
+
+  // Recruiter Scorer state
+  const [recruiterScoreReport, setRecruiterScoreReport] = useState<{
+    score: number;
+    band: string;
+    needsAttention: boolean;
+    tighteningApplied: boolean;
+    criteria: Record<string, { score: number; weight: number; capApplied: number | null; deductions: string[] }>;
+    flaggedLines: RecruiterFlaggedLine[];
+  } | null>(null);
+  const [scoringRecruiter, setScoringRecruiter] = useState(false);
+
+  const handleRunRecruiterScore = async () => {
+    setScoringRecruiter(true);
+    try {
+      const resumeParts: string[] = [];
+      for (const e of entries) {
+        if (!includedEntryIds.has(e.id)) continue;
+        resumeParts.push(`${e.title} — ${e.organization}`);
+        for (const b of e.bullets) {
+          if (!includedBulletIds.has(b.id)) continue;
+          resumeParts.push(`• ${bulletOverrides[b.id] ?? b.rawText}`);
+        }
+      }
+      const res = await api<{
+        report: {
+          score: number;
+          band: string;
+          needsAttention: boolean;
+          tighteningApplied: boolean;
+          criteria: Record<string, { score: number; weight: number; capApplied: number | null; deductions: string[] }>;
+          flaggedLines: RecruiterFlaggedLine[];
+        };
+      }>('/api/studio/score', {
+        method: 'POST',
+        body: {
+          resumeText: resumeParts.join('\n') || 'Resume',
+          jdText: customJdText.trim(),
+          applicationId: selectedAppId || undefined,
+          targetPages: 1,
+        },
+      });
+      setRecruiterScoreReport(res.report);
+    } catch {
+      setRecruiterScoreReport(null);
+    } finally {
+      setScoringRecruiter(false);
+    }
+  };
 
   useEffect(() => {
     if (!selectedAppId && applications.length > 0) {
@@ -236,6 +291,15 @@ export function StudioInspector({
           className="text-xs h-7"
         >
           Impact Scorecard
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={activeTab === 'recruiter' ? 'default' : 'ghost'}
+          onClick={() => setActiveTab('recruiter')}
+          className="text-xs h-7"
+        >
+          Recruiter Gate
         </Button>
       </div>
 
@@ -552,6 +616,76 @@ export function StudioInspector({
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 4: Recruiter-Grade Hard-Cap Gate */}
+      {activeTab === 'recruiter' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="font-semibold text-foreground text-sm block">Recruiter-Grade Hard-Cap Gate</span>
+              <p className="text-muted-foreground text-[11px] m-0">
+                Scores ATS parseability, format, trust signals, career story, impact density, title &amp; relevance.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void handleRunRecruiterScore()}
+              disabled={scoringRecruiter}
+              className="h-7 text-xs shrink-0"
+            >
+              {scoringRecruiter ? 'Scoring…' : 'Run Gate'}
+            </Button>
+          </div>
+
+          {recruiterScoreReport && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-muted/30">
+                <span className="font-semibold text-foreground">
+                  {recruiterScoreReport.score}/100 · {recruiterScoreReport.band}
+                </span>
+                <Badge variant={recruiterScoreReport.needsAttention ? 'destructive' : 'secondary'}>
+                  {recruiterScoreReport.needsAttention ? 'NEEDS_ATTENTION' : 'PASS (≥80)'}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {Object.entries(recruiterScoreReport.criteria).map(([key, c]) => (
+                  <div key={key} className="p-2 rounded border border-border bg-background space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium capitalize">{key.replace(/([A-Z])/g, ' $1').trim()}</span>
+                      <span className="font-mono font-semibold">{c.score}</span>
+                    </div>
+                    {c.capApplied !== null && (
+                      <span className="text-[10px] text-amber-700 block">Cap: {c.capApplied}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {recruiterScoreReport.flaggedLines.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="font-semibold text-foreground block">
+                    Flagged Lines ({recruiterScoreReport.flaggedLines.length})
+                  </span>
+                  {recruiterScoreReport.flaggedLines.map((fl, idx) => (
+                    <div key={idx} className="p-2 rounded border border-border bg-background space-y-1">
+                      <Badge variant="outline" className="text-[10px] uppercase">
+                        {fl.criterion}
+                      </Badge>
+                      <blockquote className="m-0 pl-2 border-l-2 border-amber-500/70 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px]">
+                        "{fl.original_quote}"
+                      </blockquote>
+                      <p className="m-0 text-muted-foreground text-[11px]">{fl.why_it_hurts}</p>
+                      <p className="m-0 text-emerald-700 text-[11px] font-medium">Fix: {fl.truth_locked_fix}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

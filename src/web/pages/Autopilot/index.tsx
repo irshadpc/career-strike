@@ -60,6 +60,21 @@ export interface AutopilotQueueItem {
   jobTitle?: string;
   location?: string;
   applyUrl?: string;
+  recruiterScore?: number | null;
+  recruiterBand?: string | null;
+  recruiterNeedsAttention?: boolean;
+  flaggedLines?: Array<{
+    original_quote: string;
+    criterion: 'impact' | 'relevance' | 'title';
+    why_it_hurts: string;
+    truth_locked_fix: string;
+  }>;
+  compBenchmark?: {
+    currentCompUsd: number;
+    midpointAnnualDelta: number;
+    midpointMonthlyDelta: number;
+    percentDelta: number;
+  } | null;
 }
 
 export interface AnswerVaultItem {
@@ -445,6 +460,24 @@ export function Autopilot() {
                           </Link>
                         </h3>
                         {getProviderBadge(item.atsProvider)}
+                        {item.recruiterScore != null && (
+                          <Badge
+                            variant={item.recruiterNeedsAttention ? 'destructive' : 'secondary'}
+                            className="text-[11px] font-mono"
+                          >
+                            {item.recruiterNeedsAttention
+                              ? `NEEDS_ATTENTION (${item.recruiterScore})`
+                              : `Score ${item.recruiterScore} · ${item.recruiterBand ?? ''}`}
+                          </Badge>
+                        )}
+                        {item.compBenchmark && (
+                          <Badge variant="outline" className="text-[11px] font-mono">
+                            {item.compBenchmark.midpointAnnualDelta >= 0 ? '+' : '-'}$
+                            {Math.abs(Math.round(item.compBenchmark.midpointAnnualDelta / 1000))}k/yr (
+                            {item.compBenchmark.midpointMonthlyDelta >= 0 ? '+' : '-'}$
+                            {Math.abs(item.compBenchmark.midpointMonthlyDelta).toLocaleString()}/mo)
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground m-0 flex items-center gap-2">
                         <span className="font-medium text-foreground">{item.companyName}</span>

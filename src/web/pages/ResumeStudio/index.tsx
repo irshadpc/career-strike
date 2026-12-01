@@ -353,6 +353,7 @@ export function ResumeStudio() {
           matchedTerms: string[];
           missingMustHaves: string[];
           suggestedName: string;
+          recruiterScore?: { score: number; band: string; needsAttention: boolean };
         };
       }>('/api/studio/tailor', {
         method: 'POST',
@@ -364,10 +365,13 @@ export function ResumeStudio() {
       setStudioVariantName(res.tailored.suggestedName);
       setMatchedJdTerms(res.tailored.matchedTerms);
       setMissingMustHaves(res.tailored.missingMustHaves);
+      const scoreNote = res.tailored.recruiterScore
+        ? ` Recruiter Score: ${res.tailored.recruiterScore.score}/100 (${res.tailored.recruiterScore.band}).`
+        : '';
       toast({
-        variant: 'success',
+        variant: res.tailored.recruiterScore?.needsAttention ? 'default' : 'success',
         title: 'Tailored vault selection to job',
-        description: `${res.tailored.matchedTerms.length} matched skills emphasized.`,
+        description: `${res.tailored.matchedTerms.length} matched skills emphasized.${scoreNote}`,
       });
     } catch {
       toast({ variant: 'destructive', title: 'Could not tailor variant for job' });

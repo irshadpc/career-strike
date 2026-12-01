@@ -25,6 +25,12 @@ import {
 } from '../../career/master-vault.js';
 import { htmlToAtsPdf } from '../../career/pdf-export.js';
 import { listFacts } from '../../career/profile.js';
+import {
+  loadProfileContext,
+  renderStructuredResumeText,
+  saveApplicationRecruiterScore,
+  scoreAndGateResume,
+} from '../../career/recruiter-scorer.js';
 import { verifyResumeBuffer } from '../../resume/atsVerifier.js';
 import { exportVariantDocx } from '../../resume/docxExporter.js';
 import { exportVariantPdf } from '../../resume/pdfExporter.js';
@@ -255,6 +261,7 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT', issues: parsed.error.issues });
 
     let jdText = parsed.data.jdText?.trim() ?? '';
+    let jdTitle: string | undefined;
     let suggestedName = 'Tailored Resume Variant';
 
     if (parsed.data.applicationId) {
@@ -269,6 +276,7 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
         | { title: string; employer: string; descriptionText: string | null }
         | undefined;
       if (appRow) {
+        jdTitle = appRow.title;
         suggestedName = `${appRow.title} — ${appRow.employer}`.slice(0, 80);
         if (!jdText) {
           jdText = [appRow.title, appRow.employer, appRow.descriptionText ?? ''].filter(Boolean).join('\n');
@@ -284,7 +292,102 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
       jdText,
       targetPages: parsed.data.targetPages,
     });
-    return { tailored: { ...tailored, suggestedName } };
+
+    const profileCtx = loadProfileContext(db);
+    const masterEntries = listMasterEntries(db);
+    const entryMap = new Map(masterEntries.map((e) => [e.id, e]));
+    const settings = getSettings(db);
+    const selectedEntries = tailored.includedEntries
+      .map((sel) => {
+        const entry = entryMap.get(sel.entryId);
+        if (!entry) return null;
+        const allowedSet = new Set(sel.includedBulletIds);
+        return {
+          entryType: entry.entryType,
+          organization: entry.organization,
+          title: entry.title,
+          startDate: entry.startDate,
+          endDate: entry.endDate,
+          isCurrent: entry.isCurrent,
+          bullets: entry.bullets.filter((b) => allowedSet.has(b.id)).map((b) => ({ text: b.rawText })),
+        };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null);
+
+    const resumeText = renderStructuredResumeText({
+      fullName: profileCtx.fullName,
+      headline: jdTitle ?? suggestedName,
+      email: profileCtx.email,
+      phone: profileCtx.phone,
+      location: typeof settings['candidate.country'] === 'string' ? settings['candidate.country'] : null,
+      links: [profileCtx.linkedinUrl, profileCtx.githubUrl, profileCtx.portfolioUrl].filter((v): v is string =>
+        Boolean(v),
+      ),
+      summary: tailored.summaryOverride,
+      entries: selectedEntries,
+      skills: profileCtx.skills,
+    });
+
+    const { report: recruiterScore } = await scoreAndGateResume({
+      resumeText,
+      jdText,
+      jdTitle,
+      profile: profileCtx,
+      targetPages: parsed.data.targetPages ?? 1,
+    });
+
+    if (parsed.data.applicationId) {
+      saveApplicationRecruiterScore(db, parsed.data.applicationId, recruiterScore);
+    }
+
+    return { tailored: { ...tailored, suggestedName, recruiterScore } };
+  });
+
+  // Recruiter-Grade Resume Scorer API
+  app.post('/api/studio/score', async (req, reply) => {
+    const schema = z.object({
+      resumeText: z.string().min(1),
+      jdText: z.string().default(''),
+      jdTitle: z.string().optional(),
+      applicationId: z.string().optional(),
+      targetPages: z.union([z.literal(1), z.literal(2)]).optional(),
+      pageCount: z.number().int().min(1).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT', issues: parsed.error.issues });
+
+    let jdText = parsed.data.jdText;
+    let jdTitle = parsed.data.jdTitle;
+    if (parsed.data.applicationId && !jdText) {
+      const appRow = db
+        .prepare(
+          `SELECT j.title, j.employer, j.description_text AS descriptionText
+           FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = ?`,
+        )
+        .get(parsed.data.applicationId) as
+        | { title: string; employer: string; descriptionText: string | null }
+        | undefined;
+      if (appRow) {
+        jdTitle ??= appRow.title;
+        jdText = [appRow.title, appRow.employer, appRow.descriptionText ?? ''].filter(Boolean).join('\n');
+      }
+    }
+
+    const profileCtx = loadProfileContext(db);
+    const { report, tightenedText } = await scoreAndGateResume({
+      resumeText: parsed.data.resumeText,
+      jdText,
+      jdTitle,
+      profile: profileCtx,
+      targetPages: parsed.data.targetPages ?? 1,
+      pageCount: parsed.data.pageCount ?? 1,
+    });
+
+    if (parsed.data.applicationId) {
+      saveApplicationRecruiterScore(db, parsed.data.applicationId, report);
+    }
+
+    return { report, tightenedText };
   });
 
   // 3-Tier Alignment API
@@ -440,6 +543,7 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
       const report = await verifyResumeBuffer(bytes, format, payload);
 
       let snapshotId: string | null = null;
+      let recruiterScore = null;
       if (report.passed && payload.id !== 'master') {
         const row = db.prepare('SELECT job_application_id FROM resume_variants WHERE id = ?').get(payload.id) as
           | { job_application_id: string | null }
@@ -458,6 +562,27 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
           });
           snapshotId = snapshot.id;
         }
+        if (row?.job_application_id && report.extractedText) {
+          const appJob = db
+            .prepare(
+              `SELECT j.title, j.employer, j.description_text AS descriptionText
+               FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = ?`,
+            )
+            .get(row.job_application_id) as
+            | { title: string; employer: string; descriptionText: string | null }
+            | undefined;
+          if (appJob) {
+            const gated = await scoreAndGateResume({
+              resumeText: report.extractedText,
+              jdText: [appJob.title, appJob.employer, appJob.descriptionText ?? ''].filter(Boolean).join('\n'),
+              jdTitle: appJob.title,
+              profile: loadProfileContext(db),
+              atsReport: report,
+            });
+            recruiterScore = gated.report;
+            saveApplicationRecruiterScore(db, row.job_application_id, gated.report);
+          }
+        }
       }
 
       const safeName = payload.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
@@ -469,6 +594,7 @@ export function registerExportRoutes(app: FastifyInstance, { db }: { db: Db }) {
         verification: report,
         snapshotId,
         passed: report.passed,
+        recruiterScore,
       });
     },
   );

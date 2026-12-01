@@ -175,6 +175,7 @@ export function ApplicationPage({ id }: { id: string }) {
           <h2 id="package-title" className="text-lg font-bold text-foreground m-0">
             Exactly what would be sent
           </h2>
+          <RecruiterGateCard view={view} />
           <Package view={view} />
           <Actions view={view} busy={busy} post={post} run={run} />
           <Interviews view={view} onChange={() => void load()} />
@@ -184,6 +185,76 @@ export function ApplicationPage({ id }: { id: string }) {
         </aside>
       </div>
     </article>
+  );
+}
+
+function RecruiterGateCard({ view }: { view: ApplicationView }) {
+  if (view.recruiterScore == null && !view.compBenchmark) return null;
+
+  return (
+    <div
+      className={cn(
+        'rounded-lg border p-3.5 space-y-2.5 text-xs',
+        view.recruiterNeedsAttention ? 'border-destructive/50 bg-destructive/5' : 'border-border bg-muted/30',
+      )}
+      data-testid="recruiter-gate-card"
+    >
+      {view.recruiterScore != null && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-foreground">Recruiter Score</span>
+            <Badge
+              variant={view.recruiterNeedsAttention ? 'destructive' : 'secondary'}
+              className="font-mono text-[11px]"
+            >
+              {view.recruiterScore}/100 · {view.recruiterBand ?? ''}
+            </Badge>
+          </div>
+          {view.recruiterNeedsAttention && (
+            <Badge variant="destructive" className="text-[10px]">
+              NEEDS_ATTENTION
+            </Badge>
+          )}
+        </div>
+      )}
+
+      {view.compBenchmark && (
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+          <span className="text-muted-foreground">Pay-Gap Delta vs Current Comp</span>
+          <span
+            className={cn(
+              'font-mono font-medium',
+              view.compBenchmark.midpointAnnualDelta >= 0 ? 'text-emerald-700' : 'text-amber-700',
+            )}
+          >
+            {view.compBenchmark.midpointAnnualDelta >= 0 ? '+' : '-'}$
+            {Math.abs(view.compBenchmark.midpointAnnualDelta).toLocaleString()}/yr (
+            {view.compBenchmark.midpointMonthlyDelta >= 0 ? '+' : '-'}$
+            {Math.abs(view.compBenchmark.midpointMonthlyDelta).toLocaleString()}/mo)
+          </span>
+        </div>
+      )}
+
+      {view.flaggedLines && view.flaggedLines.length > 0 && (
+        <div className="space-y-1.5 pt-1 border-t border-border/60">
+          <p className="font-semibold text-foreground m-0">Flagged Lines ({view.flaggedLines.length})</p>
+          {view.flaggedLines.map((line, i) => (
+            <div key={i} className="rounded border border-border bg-background p-2 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <Badge variant="outline" className="text-[10px] uppercase">
+                  {line.criterion}
+                </Badge>
+              </div>
+              <blockquote className="m-0 pl-2 border-l-2 border-amber-500/70 bg-amber-500/10 px-1.5 py-0.5 rounded-r font-mono text-[11px] text-foreground">
+                "{line.original_quote}"
+              </blockquote>
+              <p className="m-0 text-muted-foreground">{line.why_it_hurts}</p>
+              <p className="m-0 text-emerald-700 font-medium">Fix: {line.truth_locked_fix}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

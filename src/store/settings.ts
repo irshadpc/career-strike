@@ -240,6 +240,13 @@ export const SETTING_DEFS: Readonly<Record<string, SettingDef>> = {
     classification: 'PERSONAL',
     defaultValue: [],
   },
+  'candidate.currentCompUsd': {
+    label: 'Current annual compensation (USD)',
+    help: 'Used locally for pay-gap delta benchmarking in the Review Inbox. Never shared with employers.',
+    schema: z.number().nonnegative().max(10_000_000).nullable(),
+    classification: 'SENSITIVE',
+    defaultValue: null,
+  },
 };
 
 export interface SettingDescription {

@@ -19,6 +19,7 @@ import type {
   TextBlock,
 } from '../sources/types.js';
 import type { Db } from '../store/db.js';
+import { parseSalaryUsdRange } from './compensation.js';
 import type { CandidateProfile } from './profile.js';
 
 /** A posting verified within this window is shown as open; older ones as "may have closed". */
@@ -155,15 +156,16 @@ export function syncBoard(
   );
   const insertJob = db.prepare(`
     INSERT INTO jobs (id, canonical_key, duplicate_key, employer, title, location_text, remote_policy, employment_type,
-      department, salary_json, description_json, description_text, apply_url, posting_url, published_at, status,
+      department, salary_json, salary_min_usd, salary_max_usd, description_json, description_text, apply_url, posting_url, published_at, status,
       first_seen_at, last_seen_at, last_verified_at, unresolved_json, requirements_json, requirements_version, market_json,
       country_code, country_codes_json, work_mode, normalized_location)
-    VALUES (@id, @canonical, @dup, @employer, @title, @location, @remote, @employment, @department, @salary, @descJson,
+    VALUES (@id, @canonical, @dup, @employer, @title, @location, @remote, @employment, @department, @salary, @salaryMinUsd, @salaryMaxUsd, @descJson,
       @descText, @apply, @posting, @published, 'OPEN', @at, @at, @at, @unresolved, @reqJson, @reqVersion, @market,
       @countryCode, @countryCodes, @workMode, @normalizedLocation)`);
   const updateJob = db.prepare(`
     UPDATE jobs SET duplicate_key = @dup, employer = @employer, title = @title, location_text = @location,
       remote_policy = @remote, employment_type = @employment, department = @department, salary_json = @salary,
+      salary_min_usd = @salaryMinUsd, salary_max_usd = @salaryMaxUsd,
       description_json = @descJson, description_text = @descText, apply_url = @apply, posting_url = @posting,
       published_at = @published, status = 'OPEN', closed_at = NULL, last_seen_at = @at, last_verified_at = @at,
       unresolved_json = @unresolved, requirements_json = @reqJson, requirements_version = @reqVersion, market_json = @market,
@@ -186,6 +188,8 @@ export function syncBoard(
       seen.add(p.sourceJobId);
       const hash = sha256(JSON.stringify(p));
       const normalized = normalizeIngestedLocation(p.locationText, p.remotePolicy);
+      const descText = blocksToText(p.description);
+      const parsedUsd = parseSalaryUsdRange(p.salary, descText);
       const params = {
         canonical: `${source}:${board}:${p.sourceJobId}`,
         dup: duplicateKey(p.employer, p.title, p.locationText),
@@ -196,8 +200,10 @@ export function syncBoard(
         employment: p.employmentType,
         department: p.department,
         salary: p.salary ? JSON.stringify(p.salary) : null,
+        salaryMinUsd: parsedUsd.minUsd,
+        salaryMaxUsd: parsedUsd.maxUsd,
         descJson: JSON.stringify(p.description),
-        descText: blocksToText(p.description),
+        descText,
         apply: p.applyUrl,
         posting: p.postingUrl,
         published: p.publishedAt,

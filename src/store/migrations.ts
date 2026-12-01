@@ -1253,4 +1253,18 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_company_cooldowns_emailed ON company_cooldowns (last_emailed_at DESC);
     `,
   },
+  {
+    version: 34,
+    name: 'recruiter_scorer_and_comp_benchmarking',
+    sql: `
+      ALTER TABLE applications ADD COLUMN recruiter_score INTEGER;
+      ALTER TABLE applications ADD COLUMN recruiter_band TEXT;
+      ALTER TABLE applications ADD COLUMN criteria_breakdown_json TEXT;
+      ALTER TABLE applications ADD COLUMN flagged_lines_json TEXT;
+      ALTER TABLE applications ADD COLUMN recruiter_needs_attention INTEGER NOT NULL DEFAULT 0;
+
+      ALTER TABLE jobs ADD COLUMN salary_min_usd INTEGER;
+      ALTER TABLE jobs ADD COLUMN salary_max_usd INTEGER;
+    `,
+  },
 ];

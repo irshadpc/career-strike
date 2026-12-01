@@ -60,6 +60,8 @@ export const CLASSIFICATION: Readonly<Record<string, Readonly<Record<string, Col
       'employment_type',
       'department',
       'salary_json',
+      'salary_min_usd',
+      'salary_max_usd',
       'description_json',
       'description_text',
       'apply_url',
@@ -248,8 +250,15 @@ export const CLASSIFICATION: Readonly<Record<string, Readonly<Record<string, Col
 
   applications: {
     ...all('INTERNAL', ['id', 'mode', 'current_version', 'created_at', 'updated_at']),
-    job_id: c('PERSONAL'),
-    state: c('PERSONAL'),
+    ...all('PERSONAL', [
+      'job_id',
+      'state',
+      'recruiter_score',
+      'recruiter_band',
+      'criteria_breakdown_json',
+      'flagged_lines_json',
+      'recruiter_needs_attention',
+    ]),
   },
   application_versions: {
     ...all('INTERNAL', ['application_id', 'version', 'created_by', 'created_at']),

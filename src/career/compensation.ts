@@ -337,3 +337,121 @@ export function evaluateCompensation(
     limitations: [benchmark.limitations],
   };
 }
+
+export interface ParsedUsdSalaryRange {
+  minUsd: number | null;
+  maxUsd: number | null;
+}
+
+export interface CompDelta {
+  currentCompUsd: number;
+  salaryMinUsd: number | null;
+  salaryMaxUsd: number | null;
+  annualDeltaMin: number | null;
+  annualDeltaMax: number | null;
+  monthlyDeltaMin: number | null;
+  monthlyDeltaMax: number | null;
+  midpointAnnualDelta: number;
+  midpointMonthlyDelta: number;
+  percentDelta: number;
+}
+
+function annualizeUsd(amount: number, interval: PublishedSalary['interval']): number {
+  switch (interval) {
+    case 'hour':
+      return Math.round(amount * 2080);
+    case 'week':
+      return Math.round(amount * 52);
+    case 'month':
+      return Math.round(amount * 12);
+    default:
+      return Math.round(amount);
+  }
+}
+
+function parseAmountToken(rawNum: string, suffix?: string): number {
+  const clean = rawNum.replace(/,/g, '');
+  const n = Number.parseFloat(clean);
+  if (!Number.isFinite(n)) return Number.NaN;
+  if (suffix && suffix.toLowerCase() === 'k') return n * 1000;
+  return n;
+}
+
+/**
+ * Parses a USD annual salary range from structured posting salary or raw JD text.
+ * Returns null bounds when no reliable USD compensation range is found.
+ */
+export function parseSalaryUsdRange(
+  salary: PublishedSalary | null | undefined,
+  descriptionText = '',
+): ParsedUsdSalaryRange {
+  if (salary && (salary.currency.toUpperCase() === 'USD' || salary.currency === '$')) {
+    const minUsd = salary.min !== null ? annualizeUsd(salary.min, salary.interval) : null;
+    const maxUsd = salary.max !== null ? annualizeUsd(salary.max, salary.interval) : null;
+    if (minUsd !== null || maxUsd !== null) {
+      return { minUsd, maxUsd };
+    }
+  }
+
+  if (!descriptionText) return { minUsd: null, maxUsd: null };
+
+  // Match patterns like "$140,000 - $180,000", "$140k–$180k", "USD 120,000 to 160,000", "$75/hr - $95/hr"
+  const rangeRe =
+    /(?:\bUSD\s*|\$\s*)(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K)?\s*(?:\/(?:yr|year|hr|hour|mo|month)|per\s+(?:year|hour|month))?\s*(?:-|–|—|to)\s*(?:\bUSD\s*|\$\s*)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K)?\s*(?:\/(yr|year|hr|hour|mo|month)|per\s+(year|hour|month))?/gi;
+
+  for (const m of descriptionText.matchAll(rangeRe)) {
+    const lowRaw = parseAmountToken(m[1]!, m[2]);
+    const highRaw = parseAmountToken(m[3]!, m[4]);
+    if (!Number.isFinite(lowRaw) || !Number.isFinite(highRaw) || lowRaw <= 0 || highRaw < lowRaw) continue;
+
+    const unit = (m[5] ?? m[6] ?? '').toLowerCase();
+    let interval: PublishedSalary['interval'] = 'year';
+    if (unit === 'hr' || unit === 'hour') interval = 'hour';
+    else if (unit === 'mo' || unit === 'month') interval = 'month';
+
+    const minUsd = annualizeUsd(lowRaw, interval);
+    const maxUsd = annualizeUsd(highRaw, interval);
+    // Guard against non-salary dollar figures (e.g. "$50 - $100 stipends" or "$10M - $50M funding")
+    if (minUsd >= 20_000 && maxUsd <= 2_000_000) {
+      return { minUsd, maxUsd };
+    }
+  }
+
+  return { minUsd: null, maxUsd: null };
+}
+
+/**
+ * Computes annual and monthly pay-gap deltas between a job's USD salary range and candidate's current_comp.
+ */
+export function computeCompDelta(
+  salaryMinUsd: number | null,
+  salaryMaxUsd: number | null,
+  currentCompUsd: number | null | undefined,
+): CompDelta | null {
+  if (typeof currentCompUsd !== 'number' || !Number.isFinite(currentCompUsd) || currentCompUsd <= 0) {
+    return null;
+  }
+  if (salaryMinUsd === null && salaryMaxUsd === null) {
+    return null;
+  }
+  const minVal = salaryMinUsd ?? salaryMaxUsd!;
+  const maxVal = salaryMaxUsd ?? salaryMinUsd!;
+  const midpoint = Math.round((minVal + maxVal) / 2);
+
+  const annualDeltaMin = salaryMinUsd !== null ? Math.round(salaryMinUsd - currentCompUsd) : null;
+  const annualDeltaMax = salaryMaxUsd !== null ? Math.round(salaryMaxUsd - currentCompUsd) : null;
+  const midpointAnnualDelta = Math.round(midpoint - currentCompUsd);
+
+  return {
+    currentCompUsd: Math.round(currentCompUsd),
+    salaryMinUsd,
+    salaryMaxUsd,
+    annualDeltaMin,
+    annualDeltaMax,
+    monthlyDeltaMin: annualDeltaMin !== null ? Math.round(annualDeltaMin / 12) : null,
+    monthlyDeltaMax: annualDeltaMax !== null ? Math.round(annualDeltaMax / 12) : null,
+    midpointAnnualDelta,
+    midpointMonthlyDelta: Math.round(midpointAnnualDelta / 12),
+    percentDelta: Math.round((midpointAnnualDelta / currentCompUsd) * 1000) / 10,
+  };
+}
