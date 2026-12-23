@@ -151,6 +151,32 @@ export function Shell() {
                 <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider font-semibold bg-subtle text-ink-secondary border border-border">
                   Local-First
                 </span>
+                <div
+                  className="inline-flex items-center rounded-lg border border-border bg-subtle/60 p-0.5 text-xs font-medium"
+                  role="navigation"
+                  aria-label="Workspace Mode"
+                >
+                  <Link
+                    href="/"
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      !path.startsWith('/direct')
+                        ? 'bg-surface text-foreground font-semibold shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Classic Workspace
+                  </Link>
+                  <Link
+                    href="/direct/feed"
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      path.startsWith('/direct')
+                        ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Direct Strike
+                  </Link>
+                </div>
               </div>
 
               {/* Quick Action / Omnibox Launcher */}

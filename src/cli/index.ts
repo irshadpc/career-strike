@@ -15,12 +15,14 @@ import { buildMcpbBundle } from '../mcp/bundle.js';
 import { isMcpClientName } from '../mcp/clients.js';
 import { HOSTS, type Host, hostVersion, isRegistered, register, settlesTo, unregister } from '../mcp/hosts.js';
 import { runMcpStdio, tokenFile } from '../mcp/server.js';
+import { computeOutreachStats } from '../outreach/campaigns.js';
 import { dashboardUrl, openInBrowser, processAlive, startDetached, stopService } from '../service/control.js';
 import { runDoctorChecks } from '../service/diagnostics.js';
 import { localRequest } from '../service/http-client.js';
 import { runPrepPipeline } from '../service/prep-runner.js';
 import { probeHealth, readRuntime } from '../service/runtime.js';
 import { AlreadyRunningError, DEFAULT_PORT, startService } from '../service/service.js';
+import { runSignalsIngestor } from '../signals/ingestor.js';
 import { createAdapters } from '../sources/adapters.js';
 import { openDb, schemaVersion } from '../store/db.js';
 import { backup, deleteAllData, exportData, OWNED, restore, rollback } from '../store/lifecycle.js';
@@ -214,6 +216,58 @@ program
         console.log('Next step: run `career-strike prep --limit 3` to prepare tailored packets for top roles.');
       } else {
         console.log('Next step: open `career-strike dashboard` and add employer career boards under Opportunities.');
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('signals')
+  .description('Run the Anti-ATS signal radar morning worker (ingest funding/HN/YC signals & sweep 48h expired items)')
+  .option('--remote', 'Fetch configured remote RSS/API funding feeds', false)
+  .action(async (opts: { remote?: boolean }) => {
+    const paths = appPaths();
+    if (!fs.existsSync(paths.db)) {
+      console.log('Career Strike is not initialized yet. Run `career-strike init` first.');
+      return;
+    }
+    const db = openDb(paths.db);
+    try {
+      const result = await runSignalsIngestor(db, { fetchRemote: Boolean(opts.remote) });
+      console.log(
+        `Signal sweep complete: archived ${result.sweptSignals} expired signal(s), closed ${result.sweptJobs} expired job(s), ingested ${result.ingestedCount} new signal(s).`,
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('stats')
+  .description('Print closed-loop outreach evals (reply rate, page-open rate, bounce rate by signal source & template)')
+  .action(() => {
+    const paths = appPaths();
+    if (!fs.existsSync(paths.db)) {
+      console.log('Career Strike is not initialized yet. Run `career-strike init` first.');
+      return;
+    }
+    const db = openDb(paths.db);
+    try {
+      const stats = computeOutreachStats(db);
+      console.log('=== Outreach Closed-Loop Evals ===');
+      console.log(
+        `Totals: ${stats.totals.sent} sent | ${stats.totals.openRate}% open | ${stats.totals.replyRate}% reply | ${stats.totals.bounceRate}% bounce`,
+      );
+      for (const row of stats.bySignalSource) {
+        console.log(
+          `  Source [${row.key}]: ${row.sent} sent | ${row.openRate}% open | ${row.replyRate}% reply | ${row.bounceRate}% bounce`,
+        );
+      }
+      for (const row of stats.byTemplateType) {
+        console.log(
+          `  Template [${row.key}]: ${row.sent} sent | ${row.openRate}% open | ${row.replyRate}% reply | ${row.bounceRate}% bounce`,
+        );
       }
     } finally {
       db.close();

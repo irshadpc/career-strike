@@ -1267,4 +1267,100 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE jobs ADD COLUMN salary_max_usd INTEGER;
     `,
   },
+  {
+    version: 35,
+    name: 'anti_ats_signals_and_outreach_campaigns',
+    sql: `
+      ALTER TABLE jobs ADD COLUMN expires_at TEXT;
+
+      CREATE TABLE IF NOT EXISTS hiring_signals (
+        id                   TEXT PRIMARY KEY,
+        signal_source        TEXT NOT NULL CHECK (signal_source IN ('funding', 'hn_hiring', 'yc_waas', 'ats')),
+        company_name         TEXT NOT NULL,
+        company_domain       TEXT,
+        company_stage        TEXT,
+        company_size         INTEGER,
+        inferred_roles_json  TEXT NOT NULL DEFAULT '[]',
+        title                TEXT NOT NULL,
+        summary              TEXT NOT NULL,
+        source_url           TEXT,
+        score                INTEGER NOT NULL DEFAULT 0,
+        status               TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED', 'CONVERTED')),
+        discovered_at        TEXT NOT NULL,
+        expires_at           TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_hiring_signals_status_expires ON hiring_signals (status, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_hiring_signals_source ON hiring_signals (signal_source);
+
+      CREATE TABLE IF NOT EXISTS outreach_campaigns (
+        id                TEXT PRIMARY KEY,
+        signal_id         TEXT REFERENCES hiring_signals (id) ON DELETE SET NULL,
+        signal_source     TEXT NOT NULL DEFAULT 'ats',
+        template_type     TEXT NOT NULL DEFAULT 'cold_outreach',
+        company_name      TEXT NOT NULL,
+        company_domain    TEXT,
+        target_role       TEXT NOT NULL,
+        contact_name      TEXT,
+        contact_title     TEXT,
+        contact_email     TEXT,
+        email_verified    INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
+        score             INTEGER NOT NULL DEFAULT 80,
+        sending_mode      TEXT NOT NULL DEFAULT 'approve_each' CHECK (sending_mode IN ('approve_each', 'hybrid', 'full_autopilot')),
+        status            TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'QUEUED', 'SENT', 'REPLIED', 'BOUNCED', 'CANCELLED')),
+        subject           TEXT NOT NULL,
+        body              TEXT NOT NULL,
+        followups_json    TEXT NOT NULL DEFAULT '[]',
+        microsite_path    TEXT,
+        page_opened_at    TEXT,
+        replied_at        TEXT,
+        bounced_at        TEXT,
+        sent_at           TEXT,
+        created_at        TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_outreach_campaigns_status ON outreach_campaigns (status);
+      CREATE INDEX IF NOT EXISTS idx_outreach_campaigns_source ON outreach_campaigns (signal_source, template_type);
+    `,
+  },
+  {
+    version: 36,
+    name: 'direct_strike_mode',
+    sql: `
+      CREATE TABLE IF NOT EXISTS direct_profile (
+        id                  INTEGER PRIMARY KEY CHECK (id = 1),
+        voice_samples_json  TEXT NOT NULL DEFAULT '[]',
+        banned_words_json   TEXT NOT NULL DEFAULT '[]',
+        send_mode           TEXT NOT NULL DEFAULT 'approve_each' CHECK (send_mode IN ('approve_each', 'hybrid', 'autopilot')),
+        daily_cap           INTEGER NOT NULL DEFAULT 10,
+        updated_at          TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS direct_queue (
+        id               TEXT PRIMARY KEY,
+        job_id           TEXT REFERENCES jobs (id) ON DELETE SET NULL,
+        signal_id        TEXT REFERENCES hiring_signals (id) ON DELETE SET NULL,
+        company_name     TEXT NOT NULL,
+        company_domain   TEXT,
+        target_role      TEXT NOT NULL,
+        signal_source    TEXT NOT NULL DEFAULT 'ats',
+        match_score      INTEGER NOT NULL DEFAULT 80,
+        expires_at       TEXT NOT NULL,
+        triage_status    TEXT NOT NULL DEFAULT 'PENDING' CHECK (triage_status IN ('PENDING', 'STRIKED', 'SENT_TO_ATS', 'PASSED', 'EXPIRED')),
+        recipient_name   TEXT,
+        recipient_role   TEXT,
+        recipient_email  TEXT,
+        email_verified   INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
+        pitch_url        TEXT,
+        draft_subject    TEXT,
+        draft_body       TEXT,
+        followup_stage   INTEGER NOT NULL DEFAULT 0,
+        outbox_status    TEXT NOT NULL DEFAULT 'DRAFT' CHECK (outbox_status IN ('DRAFT', 'QUEUED', 'PAUSED', 'SENT', 'REPLIED', 'BOUNCED', 'CANCELLED')),
+        page_opened_at   TEXT,
+        sent_at          TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_direct_queue_triage_expires ON direct_queue (triage_status, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_direct_queue_outbox ON direct_queue (outbox_status, sent_at);
+    `,
+  },
 ];

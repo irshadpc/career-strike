@@ -149,6 +149,7 @@ export function syncBoard(
   const now: Date = Array.isArray(boardOrPostings) ? ((postingsOrNow as Date | undefined) ?? maybeNow) : maybeNow;
   const { source, board } = ref;
   const at = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString();
   const result: SyncResult = { fetched: postings.length, added: 0, updated: 0, closed: 0 };
 
   const findSource = db.prepare(
@@ -157,10 +158,10 @@ export function syncBoard(
   const insertJob = db.prepare(`
     INSERT INTO jobs (id, canonical_key, duplicate_key, employer, title, location_text, remote_policy, employment_type,
       department, salary_json, salary_min_usd, salary_max_usd, description_json, description_text, apply_url, posting_url, published_at, status,
-      first_seen_at, last_seen_at, last_verified_at, unresolved_json, requirements_json, requirements_version, market_json,
+      first_seen_at, last_seen_at, last_verified_at, expires_at, unresolved_json, requirements_json, requirements_version, market_json,
       country_code, country_codes_json, work_mode, normalized_location)
     VALUES (@id, @canonical, @dup, @employer, @title, @location, @remote, @employment, @department, @salary, @salaryMinUsd, @salaryMaxUsd, @descJson,
-      @descText, @apply, @posting, @published, 'OPEN', @at, @at, @at, @unresolved, @reqJson, @reqVersion, @market,
+      @descText, @apply, @posting, @published, 'OPEN', @at, @at, @at, @expiresAt, @unresolved, @reqJson, @reqVersion, @market,
       @countryCode, @countryCodes, @workMode, @normalizedLocation)`);
   const updateJob = db.prepare(`
     UPDATE jobs SET duplicate_key = @dup, employer = @employer, title = @title, location_text = @location,
@@ -216,6 +217,7 @@ export function syncBoard(
         workMode: normalized.workMode,
         normalizedLocation: normalized.normalizedLocation,
         at,
+        expiresAt,
       };
       const existing = findSource.get(source, board, p.sourceJobId) as
         | { job_id: string; content_hash: string }

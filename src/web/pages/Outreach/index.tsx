@@ -38,23 +38,56 @@ interface CrmContact {
   linkedinUrl: string | null;
 }
 
+interface OutreachBreakdownRow {
+  key: string;
+  total: number;
+  sent: number;
+  opened: number;
+  replied: number;
+  bounced: number;
+  openRate: number;
+  replyRate: number;
+  bounceRate: number;
+}
+
+interface OutreachStatsResponse {
+  totals: OutreachBreakdownRow;
+  bySignalSource: OutreachBreakdownRow[];
+  byTemplateType: OutreachBreakdownRow[];
+}
+
+interface HiringSignalItem {
+  id: string;
+  signalSource: string;
+  companyName: string;
+  title: string;
+  score: number;
+  expiresAt: string;
+}
+
 export function Outreach() {
   const [data, setData] = useState<OutreachPayload | null>(null);
   const [crmContacts, setCrmContacts] = useState<CrmContact[]>([]);
   const [applications, setApplications] = useState<ApplicationSummary[]>([]);
+  const [stats, setStats] = useState<OutreachStatsResponse | null>(null);
+  const [signals, setSignals] = useState<HiringSignalItem[]>([]);
   const [error, setError] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [outreach, apps, crm] = await Promise.all([
+      const [outreach, apps, crm, statsRes, sigRes] = await Promise.all([
         api<OutreachPayload>('/api/outreach'),
         api<{ applications: ApplicationSummary[] }>('/api/applications').catch(() => ({ applications: [] })),
         api<{ contacts: CrmContact[] }>('/api/contacts').catch(() => ({ contacts: [] })),
+        api<{ stats: OutreachStatsResponse }>('/api/outreach/stats').catch(() => ({ stats: null })),
+        api<{ signals: HiringSignalItem[] }>('/api/signals').catch(() => ({ signals: [] })),
       ]);
       setData(outreach);
       setApplications(apps.applications);
       setCrmContacts(crm.contacts);
+      setStats(statsRes.stats);
+      setSignals(sigRes.signals);
       setError(false);
     } catch {
       setError(true);
@@ -223,6 +256,65 @@ export function Outreach() {
         </section>
 
         <div className="lg:col-span-2 space-y-6">
+          {(stats || signals.length > 0) && (
+            <section className="rounded-xl border border-border bg-card p-6 shadow-xs space-y-4">
+              {stats && (
+                <div className="space-y-2">
+                  <h2 className="text-lg font-semibold tracking-tight text-foreground m-0">
+                    Closed-Loop Outreach Evals
+                  </h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2.5 rounded-lg border border-border bg-muted/30">
+                      <div className="text-muted-foreground">Sent</div>
+                      <div className="text-base font-bold font-mono">{stats.totals.sent}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg border border-border bg-muted/30">
+                      <div className="text-muted-foreground">Page-Open Rate</div>
+                      <div className="text-base font-bold font-mono">{stats.totals.openRate}%</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg border border-border bg-muted/30">
+                      <div className="text-muted-foreground">Reply Rate</div>
+                      <div className="text-base font-bold font-mono">{stats.totals.replyRate}%</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg border border-border bg-muted/30">
+                      <div className="text-muted-foreground">Bounce Rate</div>
+                      <div className="text-base font-bold font-mono">{stats.totals.bounceRate}%</div>
+                    </div>
+                  </div>
+                  {stats.bySignalSource.length > 0 && (
+                    <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground pt-1">
+                      {stats.bySignalSource.map((s) => (
+                        <span key={s.key} className="px-2 py-0.5 rounded border border-border bg-background font-mono">
+                          {s.key}: {s.replyRate}% reply · {s.openRate}% open · {s.bounceRate}% bounce
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {signals.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-border/60">
+                  <h3 className="text-sm font-semibold text-foreground m-0">
+                    Active Anti-ATS Signals ({signals.length})
+                  </h3>
+                  <ul className="space-y-1.5 list-none p-0 m-0 text-xs">
+                    {signals.slice(0, 5).map((sig) => (
+                      <li
+                        key={sig.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded border border-border bg-background"
+                      >
+                        <span className="font-medium text-foreground">
+                          [{sig.signalSource}] {sig.title}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">Score {sig.score}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
           <section className="rounded-xl border border-border bg-card p-6 shadow-xs" aria-labelledby="new-draft-title">
             <h2 id="new-draft-title" className="text-lg font-semibold tracking-tight text-foreground mb-1">
               New local draft

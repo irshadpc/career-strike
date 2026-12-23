@@ -33,6 +33,7 @@ import { registerApplicationRoutes } from './routes/applications.js';
 import { registerAssistantRoutes } from './routes/assistant.js';
 import { registerAutopilotRoutes } from './routes/autopilot.js';
 import { registerCareerOsRoutes } from './routes/career-os.js';
+import { registerDirectRoutes } from './routes/direct.js';
 import { registerDocumentRoutes } from './routes/documents.js';
 import { registerExportRoutes } from './routes/exports.js';
 import { registerInterviewRoutes } from './routes/interviews.js';
@@ -392,7 +393,8 @@ export function buildServer({
   registerCareerOsRoutes(app, { db });
   registerAutopilotRoutes(app, { db });
   registerInterviewRoutes(app, { interviews });
-  registerOutreachRoutes(app, { outreach });
+  registerOutreachRoutes(app, { outreach, db });
+  registerDirectRoutes(app, { db, applications });
   registerAssistantRoutes(app, { db });
 
   const proposals = new StrategyProposals(db);

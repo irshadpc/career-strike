@@ -247,6 +247,32 @@ export const SETTING_DEFS: Readonly<Record<string, SettingDef>> = {
     classification: 'SENSITIVE',
     defaultValue: null,
   },
+  'outreach.sendingMode': {
+    label: 'Outreach sending mode',
+    help: 'Controls whether outreach campaigns wait in Review Inbox or auto-send verified high-conviction emails.',
+    options: {
+      approve_each: 'Approve each draft (default)',
+      hybrid: 'Hybrid (auto-send verified ≥88, max 10/weekday)',
+      full_autopilot: 'Full autopilot (opt-in, verified only, max 10/weekday)',
+    },
+    schema: z.enum(['approve_each', 'hybrid', 'full_autopilot']),
+    classification: 'PERSONAL',
+    defaultValue: 'approve_each',
+  },
+  'outreach.micrositeWebhookUrl': {
+    label: 'Microsite view webhook URL',
+    help: 'Optional webhook endpoint pinged when a per-company pitch microsite is opened.',
+    schema: z.string().trim().max(500).nullable(),
+    classification: 'PERSONAL',
+    defaultValue: null,
+  },
+  'signals.fundingFeeds': {
+    label: 'Funding signal RSS/API feeds',
+    help: 'Daily Seed–Series B funding announcement feeds for pre-posting signal radar.',
+    schema: z.array(z.string().trim().min(1).max(500)).max(25),
+    classification: 'PERSONAL',
+    defaultValue: [],
+  },
 };
 
 export interface SettingDescription {

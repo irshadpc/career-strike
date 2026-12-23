@@ -11,6 +11,7 @@ const Applications = lazyRouteComponent(() => import('./pages/Applications'));
 const Autopilot = lazyRouteComponent(() => import('./pages/Autopilot'));
 const Compare = lazyRouteComponent(() => import('./pages/Compare'));
 const Contacts = lazyRouteComponent(() => import('./pages/Contacts'));
+const DirectStrike = lazyRouteComponent(() => import('./pages/DirectStrike'));
 const HiredMode = lazyRouteComponent(() => import('./pages/HiredMode'));
 const ImapSync = lazyRouteComponent(() => import('./pages/ImapSync'));
 const Insights = lazyRouteComponent(() => import('./pages/Insights'));
@@ -97,6 +98,36 @@ const routeTree = rootRoute.addChildren([
   page('/resume', ResumeStudio),
   page('/autopilot', Autopilot),
   page('/applications', Applications),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct',
+    component: () => <DirectStrike tab="feed" />,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct/setup',
+    component: () => <DirectStrike tab="setup" />,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct/feed',
+    component: () => <DirectStrike tab="feed" />,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct/review',
+    component: () => <DirectStrike tab="review" />,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct/outbox',
+    component: () => <DirectStrike tab="outbox" />,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/direct/pulse',
+    component: () => <DirectStrike tab="pulse" />,
+  }),
   applicationRoute,
   prepRoute,
   jobRoute,

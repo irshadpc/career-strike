@@ -1,5 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import {
+  computeOutreachStats,
+  createOutreachCampaign,
+  dispatchCampaigns,
+  listOutreachCampaigns,
+  recordMicrositeOpen,
+} from '../../outreach/campaigns.js';
 import { lintOutreachDraft } from '../../outreach/linter.js';
 import {
   ContactInput,
@@ -9,6 +16,8 @@ import {
   type OutreachService,
 } from '../../outreach/service.js';
 import { buildColdOutreachDraft } from '../../outreach/templates.js';
+import { listHiringSignals, runSignalsIngestor } from '../../signals/ingestor.js';
+import type { Db } from '../../store/db.js';
 
 const LintOutreachInput = z
   .object({
@@ -52,8 +61,8 @@ function fail(reply: FastifyReply, err: unknown): FastifyReply {
   throw err;
 }
 
-export function registerOutreachRoutes(app: FastifyInstance, deps: { outreach: OutreachService }): void {
-  const { outreach } = deps;
+export function registerOutreachRoutes(app: FastifyInstance, deps: { outreach: OutreachService; db?: Db }): void {
+  const { outreach, db } = deps;
 
   app.get('/api/outreach', async (req, reply) => {
     if (req.principal?.kind === 'mcp-client') return reply.code(403).send({ error: 'FORBIDDEN' });
@@ -205,4 +214,68 @@ export function registerOutreachRoutes(app: FastifyInstance, deps: { outreach: O
     const template = buildColdOutreachDraft(parsed.data);
     return { template, lint: lintOutreachDraft(template.subject, template.body) };
   });
+
+  if (db) {
+    app.get('/api/signals', async (req) => {
+      const includeArchived = (req.query as { includeArchived?: string }).includeArchived === 'true';
+      return { signals: listHiringSignals(db, { includeArchived }) };
+    });
+
+    app.post('/api/signals/ingest', async (req, reply) => {
+      if (req.principal?.kind === 'mcp-client') return reply.code(403).send({ error: 'FORBIDDEN' });
+      const body = (req.body ?? {}) as { fetchRemote?: boolean };
+      const result = await runSignalsIngestor(db, { fetchRemote: Boolean(body.fetchRemote) });
+      return result;
+    });
+
+    app.get('/api/outreach/campaigns', async () => {
+      return { campaigns: listOutreachCampaigns(db) };
+    });
+
+    app.post('/api/outreach/campaigns', async (req, reply) => {
+      if (req.principal?.kind === 'mcp-client') return reply.code(403).send({ error: 'FORBIDDEN' });
+      const schema = z.object({
+        signalId: z.string().nullable().optional(),
+        signalSource: z.enum(['funding', 'hn_hiring', 'yc_waas', 'ats']).optional(),
+        templateType: z.string().optional(),
+        companyName: z.string().min(1),
+        companyDomain: z.string().nullable().optional(),
+        targetRole: z.string().min(1),
+        signalSummary: z.string().optional(),
+        score: z.number().min(0).max(100).optional(),
+        contactName: z.string().nullable().optional(),
+        contactTitle: z.string().nullable().optional(),
+        contactEmail: z.string().nullable().optional(),
+        emailVerified: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT', issues: parsed.error.issues });
+      const campaign = createOutreachCampaign(db, parsed.data);
+      return reply.code(201).send({ campaign });
+    });
+
+    app.post('/api/outreach/campaigns/dispatch', async (_req, reply) => {
+      return reply.send(dispatchCampaigns(db));
+    });
+
+    app.post('/api/outreach/microsite-ping', async (req, reply) => {
+      const query = req.query as { campaignId?: string };
+      const body = (req.body ?? {}) as { campaignId?: string };
+      const campaignId = body.campaignId ?? query.campaignId;
+      if (!campaignId) return reply.code(400).send({ error: 'MISSING_CAMPAIGN_ID' });
+      const recorded = recordMicrositeOpen(db, campaignId);
+      return { ok: recorded };
+    });
+
+    app.get('/api/outreach/microsite-ping', async (req, reply) => {
+      const query = req.query as { campaignId?: string };
+      if (!query.campaignId) return reply.code(400).send({ error: 'MISSING_CAMPAIGN_ID' });
+      const recorded = recordMicrositeOpen(db, query.campaignId);
+      return { ok: recorded };
+    });
+
+    app.get('/api/outreach/stats', async () => {
+      return { stats: computeOutreachStats(db) };
+    });
+  }
 }

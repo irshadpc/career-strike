@@ -136,6 +136,25 @@ export function JobPage({ id }: { id: string }) {
                   </>
                 )
               )}
+              {job.status !== 'CLOSED' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    job.fit && (job.fit.tier === 'strong' || job.fit.tier === 'possible') ? 'default' : 'outline'
+                  }
+                  onClick={async () => {
+                    const matchScore = job.fit?.tier === 'strong' ? 90 : job.fit?.tier === 'possible' ? 82 : 75;
+                    await api(`/api/direct/handoff/${encodeURIComponent(job.id)}`, {
+                      method: 'POST',
+                      body: { matchScore },
+                    });
+                    navigate('/direct/review');
+                  }}
+                >
+                  Direct Strike this Role
+                </Button>
+              )}
               {job.applyUrl && job.status !== 'CLOSED' && (
                 <ExternalLink
                   href={job.applyUrl}
